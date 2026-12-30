@@ -39,6 +39,7 @@ import { useBreadcrumbs } from '../../../components/layout/Breadcrumbs';
 import { fetchApi } from '../../../lib/apiClient';
 import { DnsAutopilotModal } from './DnsAutopilotModal';
 import { DmarcTab } from './DmarcTab';
+import { dnsCheckFeedback, type DnsCheckResponse, type DnsRecordDto } from './dnsCheck';
 
 type TabValue =
   | 'overview'
@@ -52,19 +53,6 @@ type TabValue =
   | 'stats'
   | 'quotas'
   | 'security';
-
-interface DnsRecordDto {
-  record_type: string;
-  host: string;
-  value: string;
-  status: string;
-}
-
-interface DnsCheckResponse {
-  domain: string;
-  records: DnsRecordDto[];
-  all_ok: boolean;
-}
 
 interface MailboxSummary {
   id: string;
@@ -1901,7 +1889,7 @@ function DnsRecordRow({ record, domainName }: { record: DnsRecordDto; domainName
       default:
         return (
           <span className="text-mg-text-muted bg-mg-surface-subtle border-mg-border-subtle inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium">
-            Рекомендовано
+            {record.status === 'pending' ? 'Не проверена' : 'Рекомендовано'}
           </span>
         );
     }
@@ -2000,7 +1988,7 @@ function DnsWizardTab({ domainId, domainName }: { domainId: string; domainName: 
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [feedback, setFeedback] = useState<{
-    type: 'success' | 'warning' | 'error';
+    type: 'success' | 'warning' | 'info' | 'error';
     message: string;
   } | null>(null);
   const [autopilotOpen, setAutopilotOpen] = useState(false);
@@ -2031,18 +2019,7 @@ function DnsWizardTab({ domainId, domainName }: { domainId: string; domainName: 
     },
     onSuccess: (data) => {
       queryClient.setQueryData(['admin', 'domains', domainId, 'dns'], data);
-      if (data.all_ok) {
-        setFeedback({
-          type: 'success',
-          message: 'Все DNS-записи домена успешно подтверждены и активны!',
-        });
-      } else {
-        const missing = data.records.filter((r) => r.status !== 'ok').length;
-        setFeedback({
-          type: 'warning',
-          message: `Проверка выполнена: ${missing} из ${data.records.length} записей еще не подтверждены или отличаются от рекомендуемых в DNS.`,
-        });
-      }
+      setFeedback(dnsCheckFeedback(data));
     },
     onError: (err: Error) => {
       setFeedback({ type: 'error', message: err.message });
@@ -2147,6 +2124,7 @@ function DnsWizardTab({ domainId, domainName }: { domainId: string; domainName: 
               'border-emerald-500/20 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
             feedback.type === 'warning' &&
               'border-amber-500/20 bg-amber-500/10 text-amber-800 dark:text-amber-300',
+            feedback.type === 'info' && 'border-mg-border bg-mg-surface-subtle text-mg-text',
             feedback.type === 'error' &&
               'border-rose-500/20 bg-rose-500/10 text-rose-800 dark:text-rose-300',
           )}
@@ -2155,6 +2133,9 @@ function DnsWizardTab({ domainId, domainName }: { domainId: string; domainName: 
             {feedback.type === 'success' && <Check className="h-4 w-4 shrink-0 text-emerald-600" />}
             {feedback.type === 'warning' && (
               <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+            )}
+            {feedback.type === 'info' && (
+              <AlertCircle className="text-mg-text-muted h-4 w-4 shrink-0" />
             )}
             {feedback.type === 'error' && (
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />

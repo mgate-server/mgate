@@ -50,14 +50,19 @@ log "found database dump inside snapshot: ${dump_path}"
 
 # 4. Verify pg_dump archive integrity with pg_restore --list
 log "extracting and verifying pg_dump TOC with pg_restore --list..."
-if ! restic dump "${snapshot_id}" "${dump_path}" | pg_restore --list >/dev/null; then
-  die "pg_restore failed to read archive header/TOC from ${dump_path}! Dump is corrupted."
-fi
+# Through a file, not a pipe: `pg_restore --list` stops reading after the TOC, restic then dies of
+# SIGPIPE, and pipefail would report an intact dump as corrupted.
+dump_file="$(mktemp /var/lib/mgate-backup/verify.XXXXXX)" || die "cannot create a temporary file"
+trap 'rm -f "${dump_file}"' EXIT
+restic dump "${snapshot_id}" "${dump_path}" >"${dump_file}" \
+  || die "restic could not extract ${dump_path} from snapshot ${snapshot_id}"
+pg_restore --list "${dump_file}" >/dev/null \
+  || die "pg_restore failed to read archive header/TOC from ${dump_path}! Dump is corrupted."
 log "database archive is valid and readable by pg_restore"
 
 # 5. Check vmail directory presence
-if restic ls "${snapshot_id}" | grep -q '/var/vmail'; then
-  vmail_count="$(restic ls "${snapshot_id}" | grep -c '/var/vmail' || echo 0)"
+vmail_count="$(restic ls "${snapshot_id}" | grep -c '/var/vmail')"
+if [ "${vmail_count}" -gt 0 ]; then
   log "vmail directory present in snapshot (${vmail_count} files/dirs)"
 fi
 
